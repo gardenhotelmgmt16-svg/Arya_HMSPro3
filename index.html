@@ -1,0 +1,436 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { 
+  LayoutDashboard, 
+  BedDouble, 
+  Settings, 
+  Download, 
+  Filter, 
+  ChevronRight, 
+  Menu, 
+  LogOut,
+  ClipboardList,
+  CheckCircle2,
+  AlertCircle
+} from 'lucide-react';
+
+/**
+ * HOTEL MANAGEMENT SYSTEM (HMS)
+ * * Fitur:
+ * - Analitik Dasbor
+ * - Pemantauan Status Kamar (Tampilan Staf/Publik)
+ * - Manajemen Kamar (Admin CRUD)
+ * - Manajemen Fasilitas (Pelacakan Linen & Amenities)
+ * - Fitur Ekspor ke CSV/Excel
+ */
+
+// --- Konstanta & Konfigurasi ---
+const ROOM_STATUSES = {
+  EA: { label: 'Empty/Available', color: 'bg-emerald-700', text: 'text-white' },
+  VR: { label: 'Vacant Ready', color: 'bg-yellow-600', text: 'text-white' },
+  VD: { label: 'Vacant Dirty', color: 'bg-orange-500', text: 'text-white' },
+  VC: { label: 'Vacant Clean', color: 'bg-indigo-900', text: 'text-white' }, // Perubahan: Biru Tua (Indigo 900)
+  OOO: { label: 'Out of Order', color: 'bg-red-600', text: 'text-white' },
+  OD: { label: 'Occupied Dirty', color: 'bg-pink-500', text: 'text-white' },
+  OC: { label: 'Occupied Clean', color: 'bg-indigo-600', text: 'text-white' },
+  O: { label: 'Occupied', color: 'bg-purple-600', text: 'text-white' },
+  SU: { label: 'Self Use', color: 'bg-amber-900', text: 'text-white' },
+  'VD/EA': { label: 'Dirty + Booking', color: 'bg-cyan-800', text: 'text-white' }
+};
+
+const INITIAL_FACILITIES = {
+  sheet: 0,
+  duvet: 0,
+  pillowCase: 0,
+  towel: 0,
+  bathMat: 0,
+  slipper: 0
+};
+
+// --- Pembuatan Data Simulasi ---
+const generateRooms = () => {
+  const rooms = [];
+  // Lantai 1: 101 - 121
+  for (let i = 101; i <= 121; i++) rooms.push({ id: i, floor: 1, status: 'EA', note: '', facilities: { ...INITIAL_FACILITIES } });
+  // Lantai 2: 201 - 220
+  for (let i = 201; i <= 220; i++) rooms.push({ id: i, floor: 2, status: 'VR', note: '', facilities: { ...INITIAL_FACILITIES } });
+  // Lantai 3: 301 - 321
+  for (let i = 301; i <= 321; i++) rooms.push({ id: i, floor: 3, status: 'VD', note: '', facilities: { ...INITIAL_FACILITIES } });
+  return rooms;
+};
+
+// --- Komponen Utama ---
+
+const App = () => {
+  const [activeTab, setActiveTab] = useState('public'); 
+  const [rooms, setRooms] = useState(generateRooms());
+  const [filterFloor, setFilterFloor] = useState('all');
+  const [selectedRoom, setSelectedRoom] = useState(null);
+  const [isSidebarOpen, setSidebarOpen] = useState(true);
+
+  // Statistik untuk Dasbor
+  const stats = useMemo(() => {
+    const total = rooms.length;
+    const occupied = rooms.filter(r => ['OD', 'OC', 'O', 'SU'].includes(r.status)).length;
+    const dirty = rooms.filter(r => r.status.includes('Dirty') || r.status === 'VD').length;
+    return { total, occupied, dirty };
+  }, [rooms]);
+
+  // Fungsi Handler
+  const updateRoomStatus = (roomId, newStatus, note = "") => {
+    setRooms(prev => prev.map(room => 
+      room.id === roomId ? { ...room, status: newStatus, note: note || room.note } : room
+    ));
+  };
+
+  const updateFacilities = (roomId, facility, value) => {
+    setRooms(prev => prev.map(room => 
+      room.id === roomId ? { 
+        ...room, 
+        facilities: { ...room.facilities, [facility]: parseInt(value) || 0 } 
+      } : room
+    ));
+  };
+
+  const deleteRoom = (id) => {
+    if(window.confirm(`Hapus kamar ${id}?`)) {
+      setRooms(rooms.filter(r => r.id !== id));
+    }
+  };
+
+  const exportToExcel = () => {
+    let csv = "ID Kamar,Lantai,Status,Keterangan,Sheet,Duvet,Pillow Case,Towel,Bath Mat,Slipper\n";
+    rooms.forEach(r => {
+      csv += `${r.id},${r.floor},${r.status},"${r.note}",${r.facilities.sheet},${r.facilities.duvet},${r.facilities.pillowCase},${r.facilities.towel},${r.facilities.bathMat},${r.facilities.slipper}\n`;
+    });
+    
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement("a");
+    const url = URL.createObjectURL(blob);
+    link.setAttribute("href", url);
+    link.setAttribute("download", "Laporan_Kamar_HMS.csv");
+    link.style.visibility = 'hidden';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  return (
+    <div className="flex h-screen bg-slate-50 font-sans text-slate-800">
+      {/* Navigasi Samping */}
+      <aside className={`${isSidebarOpen ? 'w-64' : 'w-20'} bg-teal-900 text-white transition-all duration-300 flex flex-col`}>
+        <div className="p-6 flex items-center gap-3 border-b border-teal-800">
+          <BedDouble className="text-teal-400" />
+          {isSidebarOpen && <h1 className="font-bold text-xl tracking-tight text-white">Grand HMS</h1>}
+        </div>
+        
+        <nav className="flex-1 py-6 px-3 space-y-2">
+          <NavItem 
+            active={activeTab === 'public'} 
+            onClick={() => setActiveTab('public')} 
+            icon={<ClipboardList size={20}/>} 
+            label="Status Kamar" 
+            collapsed={!isSidebarOpen} 
+          />
+          <div className="pt-4 pb-2 px-3 text-xs font-semibold text-teal-400 uppercase tracking-wider">
+            {isSidebarOpen ? 'Administrasi' : '---'}
+          </div>
+          <NavItem 
+            active={activeTab === 'admin-dashboard'} 
+            onClick={() => setActiveTab('admin-dashboard')} 
+            icon={<LayoutDashboard size={20}/>} 
+            label="Dasbor Ringkasan" 
+            collapsed={!isSidebarOpen} 
+          />
+          <NavItem 
+            active={activeTab === 'admin-rooms'} 
+            onClick={() => setActiveTab('admin-rooms')} 
+            icon={<Settings size={20}/>} 
+            label="Kelola Kamar" 
+            collapsed={!isSidebarOpen} 
+          />
+        </nav>
+
+        <button 
+          onClick={() => setSidebarOpen(!isSidebarOpen)}
+          className="p-4 hover:bg-teal-800 flex justify-center text-teal-300"
+        >
+          <Menu size={20} />
+        </button>
+      </aside>
+
+      {/* Konten Utama */}
+      <main className="flex-1 overflow-auto">
+        <header className="bg-white border-b px-8 py-4 flex justify-between items-center sticky top-0 z-10">
+          <h2 className="text-xl font-semibold text-slate-700 uppercase tracking-wide">
+            {activeTab === 'public' && "Status Operasional Kamar"}
+            {activeTab === 'admin-dashboard' && "Dasbor Manajemen"}
+            {activeTab === 'admin-rooms' && "Pengaturan Database Kamar"}
+          </h2>
+          <div className="flex items-center gap-4">
+             <button onClick={exportToExcel} className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors shadow-sm">
+                <Download size={16} /> Export CSV
+             </button>
+             <div className="h-8 w-px bg-slate-200"></div>
+             <div className="flex items-center gap-2 text-sm text-slate-500">
+                <div className="h-2 w-2 rounded-full bg-green-500"></div>
+                Admin Online
+             </div>
+          </div>
+        </header>
+
+        <div className="p-8">
+          {/* TAMPILAN: STATUS PUBLIK */}
+          {activeTab === 'public' && (
+            <div className="space-y-6">
+              {/* Filter & Legenda */}
+              <div className="bg-white p-6 rounded-xl shadow-sm border border-slate-200 flex flex-wrap gap-6 items-end">
+                <div>
+                  <label className="block text-xs font-bold text-slate-500 uppercase mb-2">Filter Lantai</label>
+                  <select 
+                    className="border rounded-lg px-4 py-2 bg-slate-50 focus:ring-2 focus:ring-teal-500 outline-none w-48"
+                    value={filterFloor}
+                    onChange={(e) => setFilterFloor(e.target.value)}
+                  >
+                    <option value="all">Semua Lantai</option>
+                    <option value="1">Lantai 1</option>
+                    <option value="2">Lantai 2</option>
+                    <option value="3">Lantai 3</option>
+                  </select>
+                </div>
+                
+                <div className="flex-1 flex flex-wrap gap-2">
+                  {Object.entries(ROOM_STATUSES).map(([key, value]) => (
+                    <div key={key} className="flex items-center gap-1.5 px-2 py-1 rounded bg-slate-100 border border-slate-200 text-[10px] font-bold uppercase">
+                      <div className={`w-3 h-3 rounded-full ${value.color}`}></div>
+                      {key}
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Kisi-kisi Kamar */}
+              <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 gap-4">
+                {rooms
+                  .filter(r => filterFloor === 'all' || r.floor.toString() === filterFloor)
+                  .map(room => (
+                    <RoomCard 
+                      key={room.id} 
+                      room={room} 
+                      onClick={() => setSelectedRoom(room)} 
+                    />
+                  ))
+                }
+              </div>
+            </div>
+          )}
+
+          {/* TAMPILAN: DASBOR ADMIN */}
+          {activeTab === 'admin-dashboard' && (
+            <div className="space-y-8">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <StatCard label="Total Kamar" value={stats.total} icon={<BedDouble className="text-teal-600"/>} color="bg-teal-50" />
+                <StatCard label="Kamar Terisi (Occupied)" value={stats.occupied} icon={<CheckCircle2 className="text-blue-600"/>} color="bg-blue-50" />
+                <StatCard label="Status Dirty / VD" value={stats.dirty} icon={<AlertCircle className="text-orange-600"/>} color="bg-orange-50" />
+              </div>
+
+              <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+                <div className="p-6 border-b flex justify-between items-center">
+                  <h3 className="font-bold text-lg">Log Perubahan Status Terbaru</h3>
+                  <span className="text-xs text-slate-400">Update Terakhir: {new Date().toLocaleTimeString()}</span>
+                </div>
+                <div className="p-6">
+                   <p className="text-slate-500 text-sm text-center py-12">Simulasi: Log aktivitas akan muncul di sini saat database tersambung.</p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* TAMPILAN: KELOLA KAMAR (ADMIN CRUD) */}
+          {activeTab === 'admin-rooms' && (
+            <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b">
+                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">No. Kamar</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Lantai</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Status Saat Ini</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase">Keterangan</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-500 uppercase text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rooms.map(room => (
+                    <tr key={room.id} className="border-b hover:bg-slate-50">
+                      <td className="px-6 py-4 font-bold text-teal-700"># {room.id}</td>
+                      <td className="px-6 py-4">Lantai {room.floor}</td>
+                      <td className="px-6 py-4">
+                        <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${ROOM_STATUSES[room.status].color} ${ROOM_STATUSES[room.status].text}`}>
+                          {room.status}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4 text-sm text-slate-500 italic">{room.note || '-'}</td>
+                      <td className="px-6 py-4 text-right">
+                        <button 
+                          onClick={() => setSelectedRoom(room)}
+                          className="text-teal-600 hover:text-teal-800 text-sm font-bold mr-4"
+                        >
+                          Edit
+                        </button>
+                        <button 
+                          onClick={() => deleteRoom(room.id)}
+                          className="text-red-500 hover:text-red-700 text-sm font-bold"
+                        >
+                          Hapus
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </main>
+
+      {/* MODAL: Edit Kamar & Fasilitas */}
+      {selectedRoom && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="p-6 bg-teal-800 text-white flex justify-between items-center">
+              <div>
+                <h3 className="text-xl font-bold">Pengaturan Kamar {selectedRoom.id}</h3>
+                <p className="text-teal-300 text-xs">Lantai {selectedRoom.floor}</p>
+              </div>
+              <button onClick={() => setSelectedRoom(null)} className="p-2 hover:bg-teal-700 rounded-lg">✕</button>
+            </div>
+            
+            <div className="p-8 overflow-y-auto space-y-8">
+              {/* Bagian Status */}
+              <section>
+                <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4">Ubah Status</h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {Object.keys(ROOM_STATUSES).map(statusKey => (
+                    <button
+                      key={statusKey}
+                      onClick={() => updateRoomStatus(selectedRoom.id, statusKey)}
+                      className={`
+                        p-3 rounded-xl border-2 transition-all flex flex-col items-center gap-1
+                        ${selectedRoom.status === statusKey ? 'border-teal-500 ring-2 ring-teal-200 bg-teal-50' : 'border-slate-100 hover:border-slate-300'}
+                      `}
+                    >
+                      <div className={`w-4 h-4 rounded-full ${ROOM_STATUSES[statusKey].color}`}></div>
+                      <span className="text-[10px] font-black uppercase text-slate-700">{statusKey}</span>
+                      <span className="text-[8px] text-slate-400 text-center leading-tight line-clamp-1">{ROOM_STATUSES[statusKey].label}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+
+              {/* Bagian Catatan */}
+              <section>
+                <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4">Keterangan Tambahan</h4>
+                <textarea 
+                  className="w-full border-2 border-slate-100 rounded-xl p-4 focus:border-teal-500 outline-none bg-slate-50 transition-colors"
+                  placeholder="Contoh: AC rusak, butuh perbaikan shower..."
+                  value={selectedRoom.note}
+                  onChange={(e) => updateRoomStatus(selectedRoom.id, selectedRoom.status, e.target.value)}
+                  rows={2}
+                />
+              </section>
+
+              {/* Manajemen Fasilitas */}
+              <section>
+                <h4 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4">Inventaris Fasilitas (Pergantian)</h4>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-6 bg-slate-50 p-6 rounded-2xl">
+                  {Object.entries(selectedRoom.facilities).map(([key, value]) => (
+                    <div key={key}>
+                      <label className="block text-xs font-bold text-slate-500 uppercase mb-2">
+                        {key.replace(/([A-Z])/g, ' $1').trim()}
+                      </label>
+                      <input 
+                        type="number"
+                        min="0"
+                        className="w-full border rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-teal-500 outline-none"
+                        value={value}
+                        onChange={(e) => updateFacilities(selectedRoom.id, key, e.target.value)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+
+            <div className="p-6 bg-slate-50 border-t flex justify-end gap-3">
+               <button 
+                 onClick={() => setSelectedRoom(null)}
+                 className="px-6 py-2 rounded-xl font-bold text-slate-500 hover:bg-slate-200 transition-colors"
+               >
+                 Tutup
+               </button>
+               <button 
+                 onClick={() => setSelectedRoom(null)}
+                 className="px-8 py-2 rounded-xl font-bold bg-teal-800 text-white hover:bg-teal-900 transition-shadow shadow-lg shadow-teal-200"
+               >
+                 Simpan Perubahan
+               </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+// --- Komponen Pembantu ---
+
+const NavItem = ({ active, onClick, icon, label, collapsed }) => (
+  <button 
+    onClick={onClick}
+    className={`
+      w-full flex items-center gap-4 px-4 py-3 rounded-xl transition-all duration-200
+      ${active ? 'bg-teal-500 text-white shadow-lg shadow-teal-950/20' : 'text-teal-300 hover:bg-teal-800'}
+    `}
+  >
+    <span className="flex-shrink-0">{icon}</span>
+    {!collapsed && <span className="font-medium text-sm">{label}</span>}
+  </button>
+);
+
+const RoomCard = ({ room, onClick }) => {
+  const statusInfo = ROOM_STATUSES[room.status];
+  return (
+    <button 
+      onClick={onClick}
+      className={`
+        relative overflow-hidden group p-4 rounded-xl border-2 transition-all text-left h-32 flex flex-col justify-between
+        ${statusInfo.color} ${statusInfo.text} hover:scale-105 hover:shadow-xl active:scale-95
+      `}
+    >
+      <div className="flex justify-between items-start">
+        <span className="text-xl font-black opacity-40">#{room.id}</span>
+        <div className="p-1 rounded bg-white/20 backdrop-blur-md opacity-0 group-hover:opacity-100 transition-opacity">
+          <ChevronRight size={14} />
+        </div>
+      </div>
+      <div>
+        <h4 className="text-[10px] font-black uppercase tracking-widest">{room.status}</h4>
+        <p className="text-[8px] opacity-80 font-medium truncate">{statusInfo.label}</p>
+        {room.note && <div className="mt-1 w-1 h-1 rounded-full bg-white animate-pulse"></div>}
+      </div>
+    </button>
+  );
+};
+
+const StatCard = ({ label, value, icon, color }) => (
+  <div className={`p-6 rounded-2xl border border-slate-200 flex items-center gap-6 shadow-sm ${color}`}>
+    <div className="p-4 bg-white rounded-xl shadow-inner">
+      {icon}
+    </div>
+    <div>
+      <p className="text-xs font-bold text-slate-500 uppercase mb-1 tracking-wider">{label}</p>
+      <h3 className="text-3xl font-black text-slate-800">{value}</h3>
+    </div>
+  </div>
+);
+
+export default App;
